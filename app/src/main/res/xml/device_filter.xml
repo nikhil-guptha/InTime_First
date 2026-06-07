@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- CH340 USB Serial (Arduino Uno clones) -->
+    <usb-device vendor-id="6790" product-id="29987" /> <!-- 0x1A86, 0x7523 -->
+
+    <!-- Standard Arduino Uno (R3) -->
+    <usb-device vendor-id="9025" product-id="1" />
+    <usb-device vendor-id="9025" product-id="67" />
+    <usb-device vendor-id="10755" product-id="1" />
+    <usb-device vendor-id="10755" product-id="67" />
+</resources>
