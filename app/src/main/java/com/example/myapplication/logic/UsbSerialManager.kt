@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
 class UsbSerialManager(
     private val context: Context,
     private val onDataReceived: (String) -> Unit,
-    private val onStatusChanged: (String) -> Unit
+    private val onStatusChanged: (String) -> Unit,
 ) : SerialInputOutputManager.Listener {
 
     private val tag = "UsbSerialManager"
@@ -38,8 +38,14 @@ class UsbSerialManager(
     private var usbSerialPort: UsbSerialPort? = null
     private var ioManager: SerialInputOutputManager? = null
     private val executor = Executors.newSingleThreadExecutor()
-    private var lineBuffer = ""
     private var isReceiverRegistered = false
+    
+    private val bufferManager = SerialBufferManager { completeLine ->
+        onDataReceived(completeLine)
+    }
+
+    val isPortOpen: Boolean
+        get() = usbSerialPort?.isOpen ?: false
 
     /**
      * BroadcastReceiver to handle USB permissions and attachment/detachment events.
@@ -145,11 +151,33 @@ class UsbSerialManager(
             ioManager = SerialInputOutputManager(port, this)
             executor.submit(ioManager)
             
-            onStatusChanged("Connected (Serial Opened)")
-            Log.d(tag, "Serial port opened: Baud=$baudRate")
+            // Explicit device info for UI
+            val deviceName = device.deviceName.substringAfterLast("/")
+            onStatusChanged("Connected: $deviceName")
+            Log.d(tag, "Serial port opened: $deviceName @ $baudRate")
         } catch (e: Exception) {
             Log.e(tag, "Device connection error", e)
             onStatusChanged("Connection Error: ${e.localizedMessage}")
+        }
+    }
+
+    /**
+     * Sends data to the USB device.
+     */
+    fun sendData(data: String) {
+        val port = usbSerialPort
+        if ((port == null) || !port.isOpen) {
+            Log.w(tag, "Cannot send data: Port is null or closed")
+            return
+        }
+        try {
+            // Use CRLF for better Arduino compatibility
+            val bytes = (data + "\r\n").toByteArray()
+            port.write(bytes, 2000)
+            Log.d(tag, "Sent: $data")
+        } catch (e: IOException) {
+            Log.e(tag, "Error sending data", e)
+            onStatusChanged("Send Error: ${e.localizedMessage}")
         }
     }
 
@@ -187,7 +215,7 @@ class UsbSerialManager(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             } else {
-                context.registerReceiver(usbReceiver, filter)
+                context.registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
             }
             isReceiverRegistered = true
             Log.d(tag, "USB Receiver registered")
@@ -209,18 +237,7 @@ class UsbSerialManager(
     // --- SerialInputOutputManager.Listener Implementation ---
 
     override fun onNewData(data: ByteArray) {
-        val message = String(data)
-        lineBuffer += message
-        
-        // Process complete lines (newline terminated)
-        while (lineBuffer.contains("\n")) {
-            val index = lineBuffer.indexOf("\n")
-            val line = lineBuffer.substring(0, index).trim()
-            if (line.isNotEmpty()) {
-                onDataReceived(line)
-            }
-            lineBuffer = lineBuffer.substring(index + 1)
-        }
+        bufferManager.onDataReceived(data)
     }
 
     override fun onRunError(e: Exception) {

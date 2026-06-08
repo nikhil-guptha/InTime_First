@@ -38,13 +38,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.myapplication.logic.*
 import com.example.myapplication.ui.theme.MyApplicationTheme
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.math.roundToLong
+
+import androidx.compose.ui.tooling.preview.Preview
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,8 +83,6 @@ fun MainApp(viewModel: RaceViewModel = viewModel()) {
 
 @Composable
 fun HomeScreen(viewModel: RaceViewModel) {
-    val context = LocalContext.current
-    
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0B0E14))) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val path = Path()
@@ -95,7 +97,7 @@ fun HomeScreen(viewModel: RaceViewModel) {
         Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Center,
         ) {
             Text(
                 "InTime First",
@@ -128,13 +130,13 @@ fun HomeScreen(viewModel: RaceViewModel) {
             Spacer(modifier = Modifier.height(16.dp))
             
             FuturisticButton("RALLY", Color(0xFFBB86FC)) {
-                Toast.makeText(context, "Coming Soon", Toast.LENGTH_SHORT).show()
+                // Future expansion
             }
             
             Spacer(modifier = Modifier.height(16.dp))
             
             FuturisticButton("GOKART", Color(0xFF03DAC6)) {
-                Toast.makeText(context, "Coming Soon", Toast.LENGTH_SHORT).show()
+                // Future expansion
             }
         }
     }
@@ -213,6 +215,28 @@ fun MainContent(viewModel: RaceViewModel) {
     if (viewModel.showRaceSummary) RaceSummaryDialog(viewModel)
     if (viewModel.showResultDetails) ResultAnalysisDialog(viewModel)
     if (viewModel.showDiagnostics) DiagnosticsDialog(viewModel)
+
+    viewModel.lapConfirmationMessage?.let { msg ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 100.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(24.dp),
+                tonalElevation = 8.dp
+            ) {
+                Text(
+                    text = msg,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+    }
     
     if (viewModel.showResetRaceDialog) {
         AlertDialog(
@@ -254,6 +278,17 @@ fun MainContent(viewModel: RaceViewModel) {
             text = { Text("Please select a participant before starting the timer.") },
             confirmButton = {
                 Button(onClick = { viewModel.showNoParticipantWarning = false }) { Text("OK") }
+            }
+        )
+    }
+
+    viewModel.syncConfirmationDetails?.let { details ->
+        AlertDialog(
+            onDismissRequest = { viewModel.syncConfirmationDetails = null },
+            title = { Text("Hardware Sync Acknowledgement") },
+            text = { Text(details) },
+            confirmButton = {
+                Button(onClick = { viewModel.syncConfirmationDetails = null }) { Text("OK") }
             }
         )
     }
@@ -309,9 +344,9 @@ fun ParticipantSetupScreen(viewModel: RaceViewModel) {
                         onClick = { viewModel.disconnectUsb() }, 
                         modifier = Modifier.weight(1f), 
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                        enabled = viewModel.sensorStatus == SensorStatus.CONNECTED || viewModel.connectionStatus != "Disconnected"
+                        enabled = (viewModel.sensorStatus == SensorStatus.CONNECTED) || (viewModel.connectionStatus != "Disconnected")
                     ) { 
-                        Icon(Icons.Default.PowerSettingsNew, null); Spacer(Modifier.width(8.dp)); Text("OFF") 
+                        Icon(Icons.Default.PowerSettingsNew, null); Spacer(Modifier.width(8.dp)); Text("DISCONNECT H/W") 
                     }
                 }
                 
@@ -391,6 +426,7 @@ fun ParticipantSetupScreen(viewModel: RaceViewModel) {
                 }
             }
         }
+        
         Spacer(modifier = Modifier.height(24.dp))
         
         // Administrative Actions Row
@@ -413,6 +449,20 @@ fun ParticipantSetupScreen(viewModel: RaceViewModel) {
                 }
             }
             
+            Spacer(Modifier.height(12.dp))
+
+            Button(
+                onClick = { viewModel.applySessionData() },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
+                enabled = viewModel.participants.isNotEmpty(),
+                contentPadding = PaddingValues(12.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Send, null)
+                Spacer(Modifier.width(8.dp))
+                Text("APPLY ALL TO HARDWARE", fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+            }
+
             Spacer(Modifier.height(8.dp))
             
             Row(
@@ -429,22 +479,28 @@ fun ParticipantSetupScreen(viewModel: RaceViewModel) {
                     Spacer(Modifier.width(4.dp))
                     Text("Clear Players", fontSize = 11.sp)
                 }
-                
-                OutlinedButton(
-                    onClick = { viewModel.clearResults() },
-                    modifier = Modifier.weight(1f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Icon(Icons.Default.LayersClear, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Clear Results", fontSize = 11.sp)
-                }
             }
         }
         
         Spacer(modifier = Modifier.height(8.dp))
         viewModel.participants.forEach { p -> ParticipantCard(p, viewModel) }
+
+        if (viewModel.participants.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(24.dp))
+            Button(
+                onClick = {
+                    val path = viewModel.exportSession()
+                    shareFile(context, path)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                contentPadding = PaddingValues(12.dp)
+            ) {
+                Icon(Icons.Default.Backup, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("save session locally (JSON)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
@@ -459,6 +515,9 @@ fun ParticipantCard(p: Participant, viewModel: RaceViewModel) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(p.driverName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(p.raceCategory, style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = { viewModel.applySingleParticipantData(p) }) {
+                Icon(Icons.AutoMirrored.Filled.Send, "Sync", tint = MaterialTheme.colorScheme.tertiary)
             }
             IconButton(onClick = { viewModel.editParticipant(p) }) {
                 Icon(Icons.Default.Edit, "Edit", tint = MaterialTheme.colorScheme.primary)
@@ -590,6 +649,70 @@ fun RaceTimerScreen(viewModel: RaceViewModel) {
 
         Spacer(modifier = Modifier.height(24.dp))
 
+        // Timer Live Feed Section
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Terminal, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("LIVE SENSOR FEED", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = { viewModel.showTimerLog = !viewModel.showTimerLog },
+                            contentPadding = PaddingValues(horizontal = 8.dp)
+                        ) {
+                            Text(if (viewModel.showTimerLog) "HIDE" else "SHOW", fontSize = 10.sp)
+                        }
+                        if (viewModel.showTimerLog) {
+                            IconButton(
+                                onClick = { viewModel.timerLogExpanded = !viewModel.timerLogExpanded }, 
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    if (viewModel.timerLogExpanded) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                    null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = viewModel.showTimerLog) {
+                    val logHeight = if (viewModel.timerLogExpanded) 400.dp else 120.dp
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = logHeight)
+                            .background(Color.Black)
+                            .padding(8.dp)
+                    ) {
+                        if (viewModel.serialLog.isEmpty()) {
+                            Text("Waiting for sensors...", color = Color.Green.copy(alpha = 0.5f), style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                                itemsIndexed(viewModel.serialLog) { _, line ->
+                                    Text(line, color = Color.Green, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
         TextButton(
             onClick = { viewModel.showManualControls = !viewModel.showManualControls },
             modifier = Modifier.fillMaxWidth()
@@ -644,18 +767,21 @@ fun RaceTimerScreen(viewModel: RaceViewModel) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 AssistButton("START") { 
                     val p = viewModel.selectedParticipantForRace
+                    val ts = System.currentTimeMillis() * 1000
                     if (p != null) {
-                        viewModel.onPacketReceived("START ${p.vehicleNumber} 1 ${p.numberOfLaps} 123456")
+                        viewModel.onPacketReceived("START ${p.vehicleNumber} 1 ${p.numberOfLaps} $ts")
                     } else {
-                        viewModel.onPacketReceived("START 101 1 3 123456")
+                        viewModel.onPacketReceived("START 101 1 3 $ts")
                     }
                 }
                 AssistButton("LAP") { 
                     val currentLap = viewModel.lapText.split("/").firstOrNull()?.trim()?.toIntOrNull() ?: 1
-                    viewModel.onPacketReceived("LAP ${currentLap + 1} 5000000") 
+                    val ts = (System.currentTimeMillis() + 2000) * 1000 // Ensure > lockout
+                    viewModel.onPacketReceived("LAP ${currentLap + 1} $ts") 
                 }
                 AssistButton("FINISH") { 
-                    viewModel.onPacketReceived("FINISH 15000000") 
+                    val ts = (System.currentTimeMillis() + 5000) * 1000
+                    viewModel.onPacketReceived("FINISH $ts") 
                 }
             }
         }
@@ -683,9 +809,9 @@ fun TestModeControls(viewModel: RaceViewModel) {
         Column(modifier = Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("MANUAL CONTROL / TEST", style = MaterialTheme.typography.labelSmall)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Button(onClick = { viewModel.startManualTimer() }, enabled = viewModel.state != "RUNNING", modifier = Modifier.weight(1f)) { Text("START") }
-                Button(onClick = { viewModel.manualLap() }, enabled = viewModel.state == "RUNNING", modifier = Modifier.weight(1f)) { Text("LAP") }
-                Button(onClick = { viewModel.stopManualTimer() }, enabled = viewModel.state == "RUNNING", modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color.Red)) { Text("STOP") }
+                Button(onClick = { viewModel.startManualTimer() }, enabled = viewModel.raceState != RaceState.RUNNING, modifier = Modifier.weight(1f)) { Text("START") }
+                Button(onClick = { viewModel.manualLap() }, enabled = viewModel.raceState == RaceState.RUNNING, modifier = Modifier.weight(1f)) { Text("LAP") }
+                Button(onClick = { viewModel.stopManualTimer() }, enabled = viewModel.raceState == RaceState.RUNNING, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Color.Red)) { Text("STOP") }
             }
         }
     }
@@ -716,7 +842,16 @@ fun RaceSummaryDialog(viewModel: RaceViewModel) {
                     }
                     LazyColumn(modifier = Modifier.heightIn(max = 100.dp)) {
                         itemsIndexed(viewModel.penalties) { _, p -> 
-                            Text("${p.category}: +${p.seconds}s", style = MaterialTheme.typography.bodySmall) 
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${p.category}: +${p.seconds}s", style = MaterialTheme.typography.bodySmall)
+                                IconButton(onClick = { viewModel.removePenalty(p) }, modifier = Modifier.size(24.dp)) {
+                                    Icon(Icons.Default.Close, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                                }
+                            }
                         }
                     }
                 }
@@ -741,7 +876,14 @@ fun RaceStatsScreen(viewModel: RaceViewModel) {
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("LIVE STANDINGS", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            CategoryFilterDropdown(viewModel)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { viewModel.clearResults() }) {
+                    Icon(Icons.Default.LayersClear, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.width(4.dp))
+                    Text("CLEAR RESULTS", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                }
+                CategoryFilterDropdown(viewModel)
+            }
         }
         
         Card(
@@ -795,7 +937,7 @@ fun RaceStatsScreen(viewModel: RaceViewModel) {
 fun CategoryFilterDropdown(viewModel: RaceViewModel) {
     var expanded by remember { mutableStateOf(false) }
     val categories = remember(viewModel.participants) { 
-        listOf("All") + viewModel.participants.map { it.raceCategory }.distinct() 
+        listOf("All") + viewModel.participants.asSequence().map { it.raceCategory }.distinct().toList()
     }
 
     Box {
@@ -840,7 +982,13 @@ fun ResultAnalysisDialog(viewModel: RaceViewModel) {
                 Text("LAP TIMINGS:", fontWeight = FontWeight.Bold)
                 entry.laps.forEachIndexed { idx, split -> 
                     val duration = if (idx == 0) split else split - entry.laps[idx - 1]
-                    Text("Lap ${idx + 1}: ${formatTimeUs(duration)} (Split: ${formatTimeUs(split)})") 
+                    val source = entry.lapSources.getOrNull(idx) ?: "AUTO"
+                    val sourceLabel = if (source == "MANUAL") "[Manual]" else "[Sensor]"
+                    
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Lap ${idx + 1}: ${formatTimeUs(duration)}", style = MaterialTheme.typography.bodySmall)
+                        Text(sourceLabel, style = MaterialTheme.typography.labelSmall, color = if (source == "MANUAL") Color.Yellow else Color.Green)
+                    }
                 }
                 if (entry.penalties.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
@@ -857,7 +1005,7 @@ fun ResultAnalysisDialog(viewModel: RaceViewModel) {
 fun DiagnosticsDialog(viewModel: RaceViewModel) {
     AlertDialog(
         onDismissRequest = { viewModel.showDiagnostics = false },
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.fillMaxSize().padding(16.dp),
         title = {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -870,17 +1018,26 @@ fun DiagnosticsDialog(viewModel: RaceViewModel) {
                 Text("STATUS", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 
-                DiagnosticRow("Selected COM", "-")
+                DiagnosticRow("Selected COM", viewModel.selectedComPort)
                 DiagnosticRow("Active Baud", viewModel.activeBaud)
                 DiagnosticRow("Connection Type", viewModel.connectionType)
-                DiagnosticRow("Port State", if (viewModel.sensorStatus == SensorStatus.CONNECTED) "OPEN" else "CLOSED")
+                DiagnosticRow("Port State", if (viewModel.isPortActuallyOpen) "OPEN" else "CLOSED")
                 DiagnosticRow("Device State", if (viewModel.sensorStatus == SensorStatus.CONNECTED) "ONLINE" else "OFFLINE")
                 DiagnosticRow("Main Sensor", if (viewModel.sensorsEnabled) "ENABLED" else "DISABLED")
-                DiagnosticRow("Battery Summary", "BATTERY: N/A  STATUS: N/A  CHARGING: N/A")
+                DiagnosticRow("Battery Summary", viewModel.batteryStatus)
                 DiagnosticRow("Last Packet", viewModel.lastRawData.ifEmpty { "-" })
                 DiagnosticRow("Last Packet Age", viewModel.lastPacketAge)
-                DiagnosticRow("Arduino State", viewModel.state)
-                DiagnosticRow("Session Name", viewModel.selectedParticipantForRace?.driverName ?: "-")
+                DiagnosticRow("Arduino State", viewModel.raceState.name)
+                DiagnosticRow("Session Name", viewModel.sessionName)
+                
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = viewModel.sessionName,
+                    onValueChange = { viewModel.sessionName = it },
+                    label = { Text("Update Session Name") },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = TextStyle(fontSize = 12.sp)
+                )
                 
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
@@ -904,6 +1061,29 @@ fun DiagnosticsDialog(viewModel: RaceViewModel) {
                     LazyColumn {
                         itemsIndexed(viewModel.serialLog) { _, line ->
                             Text(line, color = Color.Green, fontFamily = FontFamily.Monospace, fontSize = 10.sp)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+                Text("AUDIT LOGS (IMMUTABLE)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                
+                val logs by viewModel.auditLogs.collectAsState()
+                Box(modifier = Modifier.fillMaxWidth().height(250.dp).background(Color(0xFF121212)).border(1.dp, Color.DarkGray).padding(8.dp)) {
+                    if (logs.isEmpty()) {
+                        Text("No logs recorded yet.", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        LazyColumn {
+                            itemsIndexed(logs) { _, log ->
+                                val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp))
+                                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                    Text("[$time] ${log.eventType}: ${log.description}", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    if (log.oldValue != null || log.newValue != null) {
+                                        Text("  CHANGE: ${log.oldValue ?: "none"} -> ${log.newValue ?: "none"}", color = Color.Cyan, fontSize = 9.sp)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -987,4 +1167,12 @@ fun formatTimeUs(us: Long): String {
     val m = remaining / 60000; remaining %= 60000
     val s = remaining / 1000; remaining %= 1000
     return String.format(Locale.getDefault(), "%02d:%02d:%02d:%03d", h, m, s, remaining)
+}
+
+@Preview(showBackground = true)
+@Composable
+fun HomeScreenPreview() {
+    MyApplicationTheme {
+        HomeScreen(viewModel = RaceViewModel())
+    }
 }
